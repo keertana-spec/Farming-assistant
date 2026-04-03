@@ -1,0 +1,31 @@
+# requirements.txt — Local AI Farming Assistant
+# Install all dependencies with:
+#   pip install -r requirements.txt
+
+# ── UI ────────────────────────────────────────────────────────────────────────
+gradio>=4.0.0
+
+# ── Data processing ───────────────────────────────────────────────────────────
+pandas>=2.0.0
+
+# ── Fuzzy string matching (pick one; rapidfuzz is faster) ─────────────────────
+# rapidfuzz is strongly preferred. difflib is part of Python's standard library
+# and will be used automatically as a fallback if rapidfuzz is not installed.
+rapidfuzz>=3.0.0
+
+# ── HTTP client (used to call Ollama's local API) ─────────────────────────────
+requests>=2.28.0
+
+# ── Optional: Kaggle dataset auto-download ────────────────────────────────────
+# Uncomment the line below only if you want kagglehub auto-download support.
+# You also need a ~/.kaggle/kaggle.json credentials file.
+# kagglehub>=0.2.0
+
+# ── Future FastAPI integration (uncomment when ready) ─────────────────────────
+# fastapi>=0.110.0
+# uvicorn[standard]>=0.29.0
+
+# ── Backend API & Firebase ────────────────────────────────────────────────────
+flask>=3.0.0
+firebase-admin>=6.5.0
+python-dotenv>=1.0.0
