@@ -2,7 +2,7 @@ import json
 import os
 import re
 
-DATASET_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "farming_data.json")
+DATASET_PATH = os.path.join(os.path.dirname(__file__), "farming_data.json")
 # Load dataset into memory
 _dataset = []
 

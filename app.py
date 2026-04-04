@@ -3,7 +3,7 @@ from pipeline_service import process_query
 from utils.tamil_text import clean_tamil_text
 from utils.retrieval_service import get_rag_answer
 from firebase_service import save_chat, get_recent_queries
-from utils.suggestions import get_suggestions
+
 import whisper
 model = whisper.load_model("base")
 def speech_to_text(audio_path):
