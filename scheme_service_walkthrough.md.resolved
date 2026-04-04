@@ -1,0 +1,239 @@
+# Scheme Service — Build Walkthrough
+
+## What Was Built
+
+Three files were created/updated as part of this task:
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `services/scheme_service.py` | **Replaced** stub | Full implementation |
+| `services/schemes_config.py` | **New** | All config in one place |
+| `requirements.txt` | **Updated** | Added pandas, rapidfuzz, requests |
+
+---
+
+## Project Layout
+
+```
+local-ai-farming-assistant/
+├── data/
+│   ├── schemes.json               ← existing fallback (Tamil descriptions)
+│   └── Indian_government_schemes.csv   ← ⬅ PLACE YOUR KAGGLE CSV HERE
+├── services/
+│   ├── __init__.py
+│   ├── ai_bridge.py
+│   ├── scheme_service.py          ← full implementation (new)
+│   ├── schemes_config.py          ← config file (new)
+│   └── weather_service.py
+├── ui/
+│   └── app.py
+└── requirements.txt               ← updated
+```
+
+---
+
+## Step 1 — Place the Kaggle Dataset
+
+> [!IMPORTANT]
+> The service works with the bundled `schemes.json` as a fallback, but you get
+> **much better** results with the real Kaggle dataset.
+
+1. Go to: https://www.kaggle.com/datasets/avi1256/indian-government-schemes
+2. Click **Download** (you need a free Kaggle account).
+3. Extract the ZIP and find `Indian_government_schemes.csv`.
+4. Copy it to:
+   ```
+   local-ai-farming-assistant/data/Indian_government_schemes.csv
+   ```
+   That's it — the service picks it up automatically on next run.
+
+**Want auto-download instead?**  
+Uncomment `kagglehub` in `requirements.txt`, run `pip install kagglehub`, and place your `kaggle.json` credentials at `~/.kaggle/kaggle.json`. The service will try this automatically.
+
+---
+
+## Step 2 — Install Dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+Minimum required packages:
+- `pandas` — dataset loading and filtering
+- `rapidfuzz` — fast fuzzy string matching (falls back to stdlib `difflib` if absent)
+- `requests` — calls the local Ollama API
+
+---
+
+## Step 3 — How Column Mapping Works
+
+The Kaggle dataset may have column names like `"Scheme Name"`, `"SCHEME_NAME"`, or `"schemename"`. The `normalize_columns()` function handles all of these automatically using the alias table in `schemes_config.py`:
+
+```python
+COLUMN_ALIASES = {
+    "scheme_name": ["scheme_name", "scheme name", "name", "title", ...],
+    "category":    ["category", "sector", "department", "ministry", ...],
+    "eligibility": ["eligibility", "who_can_apply", "beneficiaries", ...],
+    ...
+}
+```
+
+You never need to hard-code column names anywhere else.
+
+---
+
+## Public API — All Functions
+
+### `load_scheme_dataset(path=None)`
+Loads data in priority order: custom path → Kaggle CSV → kagglehub download → fallback JSON.  
+Returns a cleaned, normalised `pd.DataFrame`. Cached in memory.
+
+---
+
+### `normalize_columns(df)`
+Maps raw column names to standard names (`scheme_name`, `category`, `state`, etc.).  
+Returns the renamed DataFrame.
+
+---
+
+### `clean_scheme_data(df)`
+Strips whitespace, drops blank rows, deduplicates.  
+Returns a cleaner DataFrame.
+
+---
+
+### `search_schemes(query, state=None, category=None)`
+Fuzzy-searches all schemes using `rapidfuzz.partial_ratio`.  
+Filters by state/category first for speed.
+
+```python
+results = search_schemes("crop insurance", state="Tamil Nadu")
+# → list of dicts, sorted by relevance
+```
+
+---
+
+### `get_schemes_by_state(state)`
+Returns all schemes for a state (also includes national / "All India" schemes).
+
+```python
+schemes = get_schemes_by_state("Maharashtra")
+```
+
+---
+
+### `get_schemes_by_category(category)`
+Returns all schemes in a category.
+
+```python
+schemes = get_schemes_by_category("insurance")
+```
+
+---
+
+### `get_scheme_details(scheme_name)`
+Fuzzy-matches a scheme by name and returns its full details.
+
+```python
+details = get_scheme_details("PM Kisan")
+# → {"scheme_name": "PM-KISAN", "benefits": "₹6000/year ...", ...}
+```
+
+---
+
+### `recommend_schemes_for_farmer(profile)`
+Scores and ranks all schemes against the farmer's profile.
+
+```python
+profile = {
+    "state": "Tamil Nadu",
+    "crop": "paddy",
+    "land_size_acres": 1.5,
+    "irrigation": "rainfed",
+    "income_category": "low",    # "low" / "medium" / "high"
+    "farmer_type": "small",      # "small" / "marginal" / "women" / "SC" / "ST"
+}
+recommendations = recommend_schemes_for_farmer(profile)
+```
+
+**Recommendation logic:**
+- Builds a weighted query from crop, farmer type, income, and irrigation status
+- Runs fuzzy search filtered by state
+- Boosts results that explicitly mention the farmer type / crop in eligibility text
+
+---
+
+### `explain_scheme_with_ollama(scheme_row)`
+Sends scheme details to a locally running Ollama model for a farmer-friendly explanation.  
+**Always returns a valid dict** — if Ollama is down, a plain-text fallback summary is returned instead.
+
+```python
+scheme  = get_scheme_details("PM Fasal Bima Yojana")
+result  = explain_scheme_with_ollama(scheme)
+
+print(result["source"])       # "ollama" or "fallback"
+print(result["explanation"])  # simple, farmer-friendly text
+```
+
+To change the Ollama model, edit `schemes_config.py`:
+```python
+OLLAMA_MODEL = "llama3"   # or "gemma", "mistral", "phi3", etc.
+```
+
+---
+
+## Step 4 — Run the Demo
+
+```bash
+# From the project root
+python services/scheme_service.py
+```
+
+Expected output (with Kaggle CSV):
+```
+=================================================================
+       AI Farmer Assistant — Scheme Service Demo
+=================================================================
+
+[1] Loading dataset …
+    → Loaded 547 schemes | Columns: ['scheme_name', 'category', ...]
+
+[2] Searching for 'crop insurance' …
+    → 8 result(s) found. First match:
+    {'scheme_name': 'PM Fasal Bima Yojana', 'benefits': '...', ...}
+
+[3] Schemes for Tamil Nadu …
+    → 23 scheme(s) found
+...
+```
+
+---
+
+## FastAPI Integration (Future)
+
+All functions return JSON-serialisable `list[dict]` or `dict` objects, ready to be dropped straight into FastAPI route handlers:
+
+```python
+from fastapi import FastAPI
+from services.scheme_service import recommend_schemes_for_farmer
+
+app = FastAPI()
+
+@app.post("/recommend")
+def recommend(profile: dict):
+    return recommend_schemes_for_farmer(profile)
+```
+
+---
+
+## Configuration Reference (`schemes_config.py`)
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `KAGGLE_CSV_PATH` | `data/Indian_government_schemes.csv` | Primary dataset |
+| `KAGGLE_DATASET_ID` | `avi1256/indian-government-schemes` | For kagglehub |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Local Ollama server |
+| `OLLAMA_MODEL` | `llama3` | Model to use |
+| `OLLAMA_TIMEOUT` | `30` sec | Request timeout |
+| `FUZZY_SCORE_THRESHOLD` | `55` | Min match score (0–100) |
+| `MAX_SEARCH_RESULTS` | `10` | Max results returned |

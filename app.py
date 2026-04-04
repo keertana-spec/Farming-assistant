@@ -1,100 +1,64 @@
+"""
+Local AI Farming Assistant - Gradio UI
+ui/app.py
+"""
+
+import sys
+import os
+
+# Ensure project root is on the path so service imports work
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
 import gradio as gr
-from pipeline_service import process_query
-from utils.tamil_text import clean_tamil_text
-from utils.retrieval_service import get_rag_answer
-from firebase_service import save_chat, get_recent_queries
+from services.ai_bridge import process_user_query
 
-import whisper
-model = whisper.load_model("base")
-def speech_to_text(audio_path):
-    try:
-        print("Transcribing:", audio_path)
-        result = model.transcribe(audio_path)
-        print("Result:", result)
-        return result["text"]
-    except Exception as e:
-        print("Speech error:", e)
-        return "குரல் புரியவில்லை. தயவுசெய்து மீண்டும் முயற்சிக்கவும்."
-def chat_interface(user_message, audio_input):
 
-    # 🎤 Voice input handling
-    print("Audio input:", audio_input)   # 🔥 DEBUG
+def handle_submit(user_input: str) -> str:
+    """Handle the Submit button click: call AI bridge and return response."""
+    if not user_input or not user_input.strip():
+        return "தயவுசெய்து உங்கள் கேள்வியை உள்ளிடவும்."  # Please enter your question
+    return process_user_query(user_input)
 
-    if audio_input:
-        print("Processing voice...")
-        user_message = speech_to_text(audio_input)
 
-    print("Final user message:", user_message)
+# ---------------------------------------------------------------------------
+# Gradio Interface
+# ---------------------------------------------------------------------------
+with gr.Blocks(title="உள்ளூர் AI விவசாய உதவியாளர்") as demo:
+    gr.Markdown("## 🌾 உள்ளூர் AI விவசாய உதவியாளர்")
+    gr.Markdown("உங்கள் கேள்வியை தமிழில் தட்டச்சு செய்து **சமர்ப்பி** பொத்தானை அழுத்தவும்.")
 
-    cleaned_message = clean_tamil_text(user_message)
-    if not cleaned_message:
-        return "தயவுசெய்து உங்கள் கேள்வியை பதிவு செய்யவும்."
-    
-    # 🔍 RAG
-    rag_answer = get_rag_answer(user_message)
-    
-    if rag_answer:
-        response = rag_answer
-        intent = "rag"
-    else:
-        response = process_query(cleaned_message)
-        intent = "llm"
-    
-    # 💾 Save to Firebase
-    save_chat(user_message, response, intent)
-
-    # 🔁 Recent Queries
-    recent = get_recent_queries()
-    if recent:
-        response += "\n\n🔁 சமீபத்திய கேள்விகள்:\n"
-        for q in recent:
-            response += f"- {q}\n"
-
-    # 💡 Suggestions
-    suggestions = get_suggestions(user_message)
-    if suggestions:
-        response += "\n\n💡 இதையும் கேளுங்கள்:\n"
-        for s in suggestions:
-            response += f"- {s}\n"
-    
-    return response
-
-# Minimal Gradio UI Configuration
-with gr.Blocks(title="Local AI Farming Assistant") as demo:
-    gr.Markdown("# 🌾 உள்ளூர் விவசாய AI உதவியாளர்")
-    gr.Markdown("உங்கள் விவசாய கேள்விகளை தமிழில் கேட்கவும். உழவர்களுக்கு எளிமையான பதிலை தரும். *முழுக்க முழுக்க இணைய தொடர்பின்றி (Offline) இயங்கக்கூடியது.*")
-    
     with gr.Row():
-        user_input = gr.Textbox(
-            label="உங்கள் கேள்வி (Type)", 
-            placeholder="எ.கா: என் நெல் பயிர் மஞ்சள் ஆகுது...", 
-            lines=2
-        )
+        with gr.Column():
+            input_box = gr.Textbox(
+                label="உங்கள் கேள்வி (Tamil)",
+                placeholder="எ.கா. நெல் பயிருக்கு என்ன உரம் கொடுக்கணும்?",
+                lines=3,
+                interactive=True,
+                elem_id="user_input",
+            )
+            submit_btn = gr.Button("சமர்ப்பி", variant="primary", elem_id="submit_btn")
 
-        audio_input = gr.Audio(
-            sources=["microphone"],
-            type="filepath",
-            format="wav",   # 🔥 ADD THIS LINE
-            label="🎤 பேசுங்கள் (Speak)"
-        )
-    
-    submit_btn = gr.Button("கேள் (Ask)", variant="primary")
-    
-    with gr.Row():
-        output_display = gr.Textbox(
-            label="பதில் (Answer)", 
-            lines=4, 
-            interactive=False
-        )
-        
-    # Trigger generation on button click
+        with gr.Column():
+            output_box = gr.Textbox(
+                label="பதில்",
+                lines=5,
+                interactive=False,
+                elem_id="response_output",
+            )
+
     submit_btn.click(
-    fn=chat_interface,
-    inputs=[user_input, audio_input],
-    outputs=output_display
+        fn=handle_submit,
+        inputs=input_box,
+        outputs=output_box,
     )
 
+    # Also allow pressing Enter inside the textbox to submit
+    input_box.submit(
+        fn=handle_submit,
+        inputs=input_box,
+        outputs=output_box,
+    )
+
+
 if __name__ == "__main__":
-    # Launch on localhost
-    print("Starting Local AI Farming Assistant...")
-    demo.launch(server_name="127.0.0.1", server_port=7860)
+    demo.launch()
